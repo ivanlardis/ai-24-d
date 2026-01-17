@@ -1,0 +1,44 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Build Docker image
+        run: |
+          docker build -t ai-24-d:${{ github.sha }} .
+          docker tag ai-24-d:${{ github.sha }} ai-24-d:latest
+
+      - name: Save Docker image
+        run: docker save ai-24-d:latest | gzip > ai-24-d.tar.gz
+
+      - name: Copy to VPS
+        uses: appleboy/scp-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          source: "ai-24-d.tar.gz,docker-compose.yml,nginx.conf,Dockerfile"
+          target: "/opt/ai-24-d"
+
+      - name: Deploy on VPS
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          script: |
+            cd /opt/ai-24-d
+            docker load < ai-24-d.tar.gz
+            docker compose down
+            docker compose up -d
+            docker image prune -f
